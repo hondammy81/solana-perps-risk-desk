@@ -2,6 +2,8 @@
 
 Liquidation distance, funding cost, and position sizing in one calm screen, for Solana perps traders.
 
+Live demo: https://hondammy81.github.io/solana-perps-risk-desk/
+
 ## What it does
 
 - Live SOL, BTC, and ETH prices from the CoinGecko public API, refreshed every 30 seconds. If the feed is unreachable, the page says so and labels its fallback numbers as sample data.
