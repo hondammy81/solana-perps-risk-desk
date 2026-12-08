@@ -14,8 +14,8 @@ The model is a simplified isolated-margin estimate with 0.5% maintenance margin,
 
 ## Links to paste
 
-- Demo: [add demo link]
-- GitHub: [add repo link]
+- Demo: https://hondammy81.github.io/solana-perps-risk-desk/
+- GitHub: https://github.com/hondammy81/solana-perps-risk-desk
 
 ## Honest limits
 
