@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Perps Risk Desk — Solana</title>
+<style>
+:root{--bg:#f7f5f0;--card:#fff;--ink:#1c2420;--mut:#68736c;--line:#e3ded2;--acc:#0f766e;--warn:#b45309;--bad:#b91c1c;--good:#15803d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+.wrap{max-width:1060px;margin:0 auto;padding:28px 18px 48px}
+h1{font-family:Georgia,serif;font-weight:500;font-size:34px;margin:0}h2{font-size:15px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:0 0 14px}
+.sub{color:var(--mut);margin:6px 0 22px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+.prices{display:flex;gap:12px;flex-wrap:wrap}.px{flex:1;min-width:140px;border:1px solid var(--line);border-radius:10px;padding:12px}
+.px b{font-size:22px;display:block}.px span{color:var(--mut);font-size:13px}
+label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
+input,select{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:16px;background:#fff}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.out{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.stat{border-top:1px solid var(--line);padding-top:8px}.stat span{color:var(--mut);font-size:13px;display:block}.stat b{font-size:20px}
+.bar{height:10px;background:#eee7d8;border-radius:99px;overflow:hidden;margin:8px 0 4px}.fill{height:100%;background:var(--acc);transition:width .3s}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}
+button{background:var(--acc);color:#fff;border:0;border-radius:9px;padding:11px 16px;font-size:15px;cursor:pointer;margin-top:16px}
+.warn{border-left:3px solid var(--warn);padding:10px 14px;background:#fffbeb;border-radius:0 10px 10px 0;margin-top:16px;font-size:14px}
+.pos{color:var(--good)}.neg{color:var(--bad)}footer{color:var(--mut);font-size:13px;margin-top:22px}
+</style></head><body><div class="wrap">
+<h1>Perps Risk Desk</h1>
+<p class="sub">Liquidation distance, funding cost, and position sizing in one calm screen. Built for Solana perps traders who want the risk number before the trade, not after.</p>
+
+<div class="card" style="margin-bottom:16px"><h2>Market <span id="feed" style="text-transform:none;letter-spacing:0"></span></h2>
+<div class="prices" id="prices"></div></div>
+
+<div class="grid">
+<div class="card"><h2>Position calculator</h2>
+<div class="row"><div><label>Asset</label><select id="asset"><option>SOL</option><option>BTC</option><option>ETH</option></select></div>
+<div><label>Side</label><select id="side"><option value="long">Long</option><option value="short">Short</option></select></div></div>
+<div class="row"><div><label>Entry price (USD)</label><input id="entry" type="number" step="any" value="59.27"></div>
+<div><label>Margin (USD)</label><input id="margin" type="number" step="any" value="500"></div></div>
+<div class="row"><div><label>Leverage (x)</label><input id="lev" type="number" step="any" value="5" min="1" max="100"></div>
+<div><label>Funding rate (% / 8h)</label><input id="fund" type="number" step="any" value="0.01"></div></div>
+<div class="out">
+<div class="stat"><span>Notional size</span><b id="notional"></b></div>
+<div class="stat"><span>Quantity</span><b id="qty"></b></div>
+<div class="stat"><span>Est. liquidation price</span><b id="liq"></b></div>
+<div class="stat"><span>Distance to liquidation</span><b id="dist"></b></div>
+<div class="stat"><span>Funding cost / day</span><b id="fcost"></b></div>
+<div class="stat"><span>Loss if liquidated</span><b id="maxloss"></b></div>
+</div>
+<label>Liquidation buffer</label><div class="bar"><div class="fill" id="buffer"></div></div>
+<div id="risknote" style="font-size:14px"></div>
+<button id="add">Add to portfolio view</button>
+<div class="warn"><b>Risk warning:</b> leverage can liquidate a position on a move smaller than the distance shown once fees, funding, slippage, and mark-price gaps are counted. Estimates use a simplified isolated-margin model with 0.5% maintenance margin. This is a planning tool, not financial advice, and it places no trades.</div>
+</div>
+
+<div>
+<div class="card" style="margin-bottom:16px"><h2>PnL at price moves</h2>
+<table><thead><tr><th>Move</th><th>Price</th><th>PnL</th><th>Return on margin</th></tr></thead><tbody id="pnl"></tbody></table></div>
+<div class="card"><h2>Portfolio risk</h2><div id="portfolio"><p style="color:var(--mut)">No positions added yet. Size one on the left, then add it. Correlated positions are one bet: total margin at risk is shown first.</p></div></div>
+</div></div>
+<footer>Live prices from CoinGecko public API when reachable; otherwise clearly labelled sample data. No wallet connection, no order placement, no custody. Built for the Solana Perps and Prediction Markets hackathon.</footer>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const sample={SOL:59.27,BTC:46985,ETH:1437};
+let live={...sample},isLive=false,positions=[];
+const fmt=(n,d=2)=>n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+async function loadPrices(){
+ try{
+  const r=await fetch('https://api.coingecko.com/api/v3/simple/price?ids=solana,bitcoin,ethereum&vs_currencies=usd');
+  if(!r.ok)throw 0; const d=await r.json();
+  live={SOL:d.solana.usd,BTC:d.bitcoin.usd,ETH:d.ethereum.usd}; isLive=true;
+ }catch(e){isLive=false}
+ $('feed').textContent=isLive?'· live, CoinGecko public API':'· sample data, live feed unreachable';
+ $('prices').innerHTML=Object.keys(sample).map(k=>`<div class="px"><span>${k} / USD</span><b>$${fmt(live[k],k==='SOL'?2:0)}</b><span>${isLive?'live':'sample'}</span></div>`).join('');
+ if(!$('entry').dataset.touched)$('entry').value=live[$('asset').value];
+ calc();
+}
+function model(){
+ const entry=+$('entry').value||0,margin=+$('margin').value||0,lev=Math.max(1,+$('lev').value||1),side=$('side').value,mmr=0.005;
+ const notional=margin*lev,qty=entry?notional/entry:0;
+ const liq=side==='long'?entry*(1-1/lev+mmr):entry*(1+1/lev-mmr);
+ const dist=entry?Math.abs(entry-liq)/entry*100:0;
+ const fcost=notional*(+$('fund').value||0)/100*3;
+ return{entry,margin,lev,side,notional,qty,liq,dist,fcost,asset:$('asset').value};
+}
+function calc(){
+ const m=model();
+ $('notional').textContent='$'+fmt(m.notional);$('qty').textContent=fmt(m.qty,4)+' '+m.asset;
+ $('liq').textContent='$'+fmt(m.liq);$('dist').textContent=fmt(m.dist,1)+'%';
+ $('fcost').textContent='$'+fmt(m.fcost);$('maxloss').textContent='-$'+fmt(m.margin);
+ $('buffer').style.width=Math.min(100,m.dist*2.5)+'%';
+ $('buffer').style.background=m.dist<5?'var(--bad)':m.dist<12?'var(--warn)':'var(--acc)';
+ $('risknote').textContent=m.dist<5?'Thin buffer. A normal wick can liquidate this.':m.dist<12?'Moderate buffer. Size still decides survival.':'Wider buffer. Funding and fees still bleed over time.';
+ const moves=[-20,-10,-5,-2,2,5,10,20];
+ $('pnl').innerHTML=moves.map(p=>{const price=m.entry*(1+p/100);const pnl=(m.side==='long'?1:-1)*m.qty*(price-m.entry);
+  return `<tr><td>${p>0?'+':''}${p}%</td><td>$${fmt(price)}</td><td class="${pnl>=0?'pos':'neg'}">${pnl>=0?'+':'-'}$${fmt(Math.abs(pnl))}</td><td class="${pnl>=0?'pos':'neg'}">${m.margin?fmt(pnl/m.margin*100,1):0}%</td></tr>`}).join('');
+}
+function renderPortfolio(){
+ if(!positions.length)return;
+ const tm=positions.reduce((s,p)=>s+p.margin,0),tn=positions.reduce((s,p)=>s+p.notional,0);
+ const worst=Math.min(...positions.map(p=>p.dist));
+ $('portfolio').innerHTML=`<div class="out" style="margin:0 0 12px">
+ <div class="stat"><span>Total margin at risk</span><b>$${fmt(tm)}</b></div>
+ <div class="stat"><span>Total notional</span><b>$${fmt(tn)}</b></div>
+ <div class="stat"><span>Positions</span><b>${positions.length}</b></div>
+ <div class="stat"><span>Closest liquidation</span><b>${fmt(worst,1)}% away</b></div></div>
+ <table><thead><tr><th>Position</th><th>Entry</th><th>Liq.</th><th>Buffer</th></tr></thead><tbody>
+ ${positions.map(p=>`<tr><td>${p.asset} ${p.side} ${p.lev}x</td><td>$${fmt(p.entry)}</td><td>$${fmt(p.liq)}</td><td>${fmt(p.dist,1)}%</td></tr>`).join('')}
+ </tbody></table><p style="font-size:14px;color:var(--mut)">Same-direction crypto positions usually fall together. Judge the total, not each row.</p>`;
+}
+['asset','side','entry','margin','lev','fund'].forEach(id=>$(id).addEventListener('input',e=>{if(id==='entry')e.target.dataset.touched=1;if(id==='asset'){$('entry').value=live[$('asset').value];delete $('entry').dataset.touched}calc()}));
+$('add').onclick=()=>{positions.push(model());renderPortfolio()};
+loadPrices();setInterval(loadPrices,30000);
+</script></body></html>
